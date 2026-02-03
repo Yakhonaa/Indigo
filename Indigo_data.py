@@ -1,7 +1,8 @@
 import os
+import time
 import pandas as pd
 import requests
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # 1. Capital.com API setup (see https://open-api.capital.com/#section/Authentication/How-to-start-new-session)
 # Session requires encrypted password: GET encryptionKey → encrypt API key password → POST /session → use CST + X-SECURITY-TOKEN for prices.
@@ -15,8 +16,8 @@ BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real accoun
 # BASE_URL = "https://demo-api-capital.backend-capital.com/" # Demo
 
 # 2. Input your date strings and instrument here
-start_date = "2026-01-29"
-end_date = "2026-01-30"
+start_date = "2026-01-01"
+end_date = "2026-01-27"
 # Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
 epic = "SILVER"
 
@@ -75,22 +76,42 @@ def create_session():
     return cst, security_token
 
 
-def fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=None, security_token=None, max_per_request=1000):
+# Minutes per bar for pagination (next page starts after last bar)
+_RESOLUTION_MINUTES = {"MINUTE": 1, "MINUTE_5": 5, "MINUTE_15": 15}
+
+
+def fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=None, security_token=None, max_per_request=999):
     """
-    Fetch OHLC prices from Capital.com. Paginates automatically if range exceeds max_per_request bars.
-    Date format: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS
+    Fetch OHLC prices from Capital.com. Paginates automatically when range exceeds max_per_request (1000) bars.
+    Date format matches API: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS (no Z suffix).
     """
     if cst is None or security_token is None:
         cst, security_token = create_session()
     url = f"{BASE_URL.rstrip('/')}/api/v1/prices/{epic}"
-    from_ = start if "T" in start else f"{start}T00:00:00"
-    to_ = end if "T" in end else f"{end}T23:59:59"
-    headers = {"CST": cst, "X-SECURITY-TOKEN": security_token}
+    from_str = start if "T" in start else f"{start}T00:00:00"
+    to_str = end if "T" in end else f"{end}T23:59:59"
+    try:
+        start_dt = datetime.fromisoformat(from_str.replace("Z", ""))
+        end_dt = datetime.fromisoformat(to_str.replace("Z", ""))
+    except (ValueError, TypeError):
+        start_dt = datetime.fromisoformat(from_str[:10] + "T00:00:00")
+        end_dt = datetime.fromisoformat(to_str[:10] + "T23:59:59")
+    headers = {"X-SECURITY-TOKEN": security_token, "CST": cst}
     all_prices = []
-    current_from = from_
     instrument_type = ""
+    period_minutes = _RESOLUTION_MINUTES.get(resolution, 5)
+    window_minutes = max_per_request * period_minutes
+    page = 0
     while True:
-        params = {"resolution": resolution, "from": current_from, "to": to_, "max": max_per_request}
+        # Each page: from = original_start + (page * bars * period), to = original_start + ((page+1) * bars * period)
+        page_from_dt = start_dt + timedelta(minutes=page * window_minutes)
+        if page_from_dt >= end_dt:
+            break
+        page_to_dt = min(end_dt, start_dt + timedelta(minutes=(page + 1) * window_minutes))
+        current_from = page_from_dt.strftime("%Y-%m-%dT%H:%M:%S")
+        request_to = page_to_dt.strftime("%Y-%m-%dT%H:%M:%S")
+        page += 1
+        params = {"resolution": resolution, "max": max_per_request, "from": current_from, "to": request_to}
         resp = requests.get(url, params=params, headers=headers, timeout=30)
         resp.raise_for_status()
         data = resp.json()
@@ -99,67 +120,71 @@ def fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=None, s
         if not prices:
             break
         all_prices.extend(prices)
-        if len(prices) < max_per_request:
-            break
-        last_ts = prices[-1].get("snapshotTimeUTC") or prices[-1].get("snapshotTime", "")
-        if not last_ts:
-            break
-        current_from = last_ts.replace("Z", "") if "Z" in last_ts else last_ts
+        if page > 1:
+            print(f"  page {page}: {len(prices)} bars, total {len(all_prices)}")
+        # Keep requesting pages until next window would start at or after end_dt (don't stop just because API returned < max)
     return all_prices, instrument_type
 
 
-def fetch_silver_data(epic, start, end):
-    print(f"Fetching 5-minute bars for {epic} from {start} to {end}...")
-    try:
+def _bars_to_df(prices):
+    """Build OHLC bid/ask DataFrame from API prices list (no indicators)."""
+    data_list = []
+    for bar in prices:
+        ts = bar.get("snapshotTimeUTC") or bar.get("snapshotTime", "")
+        try:
+            s = ts.replace("Z", "+00:00") if isinstance(ts, str) else ts
+            dt = datetime.fromisoformat(s) if s else None
+            if dt is not None and dt.tzinfo is not None:
+                dt = dt.replace(tzinfo=None)
+        except (ValueError, TypeError):
+            dt = ts
+        data_list.append({
+            "open_bid": round(bar["openPrice"]["bid"], 2),
+            "open_ask": round(bar["openPrice"]["ask"], 2),
+            "high_bid": round(bar["highPrice"]["bid"], 2),
+            "high_ask": round(bar["highPrice"]["ask"], 2),
+            "low_bid": round(bar["lowPrice"]["bid"], 2),
+            "low_ask": round(bar["lowPrice"]["ask"], 2),
+            "close_bid": round(bar["closePrice"]["bid"], 2),
+            "close_ask": round(bar["closePrice"]["ask"], 2),
+            "volume": round(bar.get("lastTradedVolume", 0), 2),
+            "timestamp": dt,
+        })
+    df = pd.DataFrame(data_list)
+    df = df[["open_bid", "open_ask", "high_bid", "high_ask", "low_bid", "low_ask", "close_bid", "close_ask", "volume", "timestamp"]]
+    return df.sort_values("timestamp").reset_index(drop=True)
+
+
+def fetch_maintain_data(epic, start, end, cst=None, security_token=None, file_start=None, file_end=None):
+    """Download 5-minute bars for SL/TP carousel. Uses start/end for API; file name uses file_start/file_end if given."""
+    if cst is None or security_token is None:
         cst, security_token = create_session()
-        prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=cst, security_token=security_token)
-
-        if not prices:
-            print("No data found for this range.")
-            return
-
-        # Store raw bid and ask for each OHLC column (no mid or other manipulation)
-        data_list = []
-        for bar in prices:
-            ts = bar.get("snapshotTimeUTC") or bar.get("snapshotTime", "")
-            try:
-                s = ts.replace("Z", "+00:00") if isinstance(ts, str) else ts
-                dt = datetime.fromisoformat(s) if s else None
-                if dt is not None and dt.tzinfo is not None:
-                    dt = dt.replace(tzinfo=None)
-            except (ValueError, TypeError):
-                dt = ts
-            data_list.append({
-                "open_bid": round(bar["openPrice"]["bid"], 2),
-                "open_ask": round(bar["openPrice"]["ask"], 2),
-                "high_bid": round(bar["highPrice"]["bid"], 2),
-                "high_ask": round(bar["highPrice"]["ask"], 2),
-                "low_bid": round(bar["lowPrice"]["bid"], 2),
-                "low_ask": round(bar["lowPrice"]["ask"], 2),
-                "close_bid": round(bar["closePrice"]["bid"], 2),
-                "close_ask": round(bar["closePrice"]["ask"], 2),
-                "volume": round(bar.get("lastTradedVolume", 0), 2),
-                "timestamp": dt,
-            })
-
-        df = pd.DataFrame(data_list)
-        df = df[["open_bid", "open_ask", "high_bid", "high_ask", "low_bid", "low_ask", "close_bid", "close_ask", "volume", "timestamp"]]
-        df = df.sort_values("timestamp").reset_index(drop=True)
-
-        file_name = f"silver_{start}_to_{end}.csv"
-        indicators_df = add_indicators(df, ["MA"])
-        indicators_df.to_csv(file_name, index=False)
-        print(f"Saved {len(indicators_df)} rows to {file_name}")
-
-    except requests.HTTPError as e:
-        print(f"HTTP Error: {e}")
-        if e.response is not None:
-            print(e.response.text)
-    except Exception as e:
-        print(f"Error: {e}")
+    prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=cst, security_token=security_token)
+    df = _bars_to_df(prices)
+    name_start = file_start if file_start is not None else (start[:10] if "T" in start else start)
+    name_end = file_end if file_end is not None else (end[:10] if "T" in end else end)
+    file_name = f"maintain_{name_start}_to_{name_end}.csv"
+    df.to_csv(file_name, index=False)
+    print(f"Saved {len(df)} rows to {file_name}")
+    return file_name
 
 
-def add_indicators(df, indicators_to_include, ma_period=60, ema_period=20, bb_period=20, bb_std=2):
+def fetch_silver_data(epic, start, end):
+    """Fetch 15-minute bars (logic) and 5-minute bars (maintenance). Maintain starts at silver's first bar so times align."""
+    cst, security_token = create_session()
+    prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_15", cst=cst, security_token=security_token)
+    df = _bars_to_df(prices)
+    file_name = f"silver_{start}_to_{end}.csv"
+    indicators_df = add_indicators(df, ["MA"])
+    indicators_df.to_csv(file_name, index=False)
+    print(f"Saved {len(indicators_df)} rows to {file_name}")
+    first_ts = indicators_df.iloc[0]["timestamp"]
+    maintain_from = first_ts.strftime("%Y-%m-%dT%H:%M:%S") if hasattr(first_ts, "strftime") else str(first_ts).replace(" ", "T")[:19]
+    end_iso = end if "T" in end else f"{end}T23:59:59"
+    fetch_maintain_data(epic, maintain_from, end_iso, cst=cst, security_token=security_token, file_start=start, file_end=end)
+
+
+def add_indicators(df, indicators_to_include, ma_period=5, ema_period=20, bb_period=20, bb_std=2):
     working_df = df.copy()
     lookbacks = [0]
 

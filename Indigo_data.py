@@ -16,8 +16,8 @@ BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real accoun
 # BASE_URL = "https://demo-api-capital.backend-capital.com/" # Demo
 
 # 2. Input your date strings and instrument here
-start_date = "2026-01-01"
-end_date = "2026-01-27"
+start_date = "2025-12-01"
+end_date = "2026-02-01"
 # Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
 epic = "SILVER"
 
@@ -174,8 +174,16 @@ def fetch_silver_data(epic, start, end):
     cst, security_token = create_session()
     prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_15", cst=cst, security_token=security_token)
     df = _bars_to_df(prices)
-    file_name = f"silver_{start}_to_{end}.csv"
-    indicators_df = add_indicators(df, ["MA"])
+
+    ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
+    indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
+    used_indicators = ["MA"]
+    indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
+
+    indicators_df = add_indicators(df, used_indicators, ma_period, ema_period, bb_period, bb_std)
+
+
+    file_name = f"silver_{start}_to_{end}_{indicators_name}.csv"
     indicators_df.to_csv(file_name, index=False)
     print(f"Saved {len(indicators_df)} rows to {file_name}")
     first_ts = indicators_df.iloc[0]["timestamp"]
@@ -184,7 +192,7 @@ def fetch_silver_data(epic, start, end):
     fetch_maintain_data(epic, maintain_from, end_iso, cst=cst, security_token=security_token, file_start=start, file_end=end)
 
 
-def add_indicators(df, indicators_to_include, ma_period=5, ema_period=20, bb_period=20, bb_std=2):
+def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, bb_std):
     working_df = df.copy()
     lookbacks = [0]
 

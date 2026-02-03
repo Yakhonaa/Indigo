@@ -33,7 +33,7 @@ def _reset_state():
     target_percentage = 2.5
     position = []
     position_list = []
-    balance_list = []
+    balance_list = [initial_balance]
     sub_bars_by_5m = []
     positions_outcomes = []
     wins = 0
@@ -85,27 +85,21 @@ def Maintain(bar):
             return
 
 
-def logic(row, row_idx):
+def logic(row, prev_row, row_idx):
     global position, balance, target_percentage, PnL
     open_bid = float(row["open_bid"])
     open_ask = float(row["open_ask"])
-    high_bid = float(row["high_bid"])
-    high_ask = float(row["high_ask"])
-    low_bid = float(row["low_bid"])
-    low_ask = float(row["low_ask"])
-    close_bid = float(row["close_bid"])
-    close_ask = float(row["close_ask"])
     timestamp = row["timestamp"]
-    MA = float(row["MA"])
+    MA = float(prev_row["MA"])
 
     if not position:
         target = balance * (target_percentage / 100)
-        if open_ask > MA:
+        if open_ask > MA: # only logic there is
             size = balance * leverage / open_ask
             sl = open_bid - (target / size / sltp)
             tp = open_bid + (target / size)
             position = [open_ask, size, sl, tp, 1]
-        elif open_bid < MA:
+        elif open_bid < MA: # only logic there is
             size = balance * leverage / open_bid
             sl = open_ask + (target / size / sltp)
             tp = open_ask - (target / size)
@@ -140,7 +134,9 @@ def read_csv(file_path, maintain_path, main_minutes):
         rows_1m = list(csv.DictReader(f))
     sub_bars_by_5m = build_sub_bars_by_5m(rows_5m, rows_1m, main_minutes)
     for row_idx, row in enumerate(rows_5m):
-        logic(row, row_idx)
+        if row_idx > 0:
+            prev_row = rows_5m[row_idx - 1]
+            logic(row, prev_row, row_idx)
 
 
 def run_backtest(file_path, maintain_path, main_minutes):

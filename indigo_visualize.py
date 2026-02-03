@@ -26,7 +26,9 @@ def _combine_trades(position_list, positions_outcomes, df):
         close_idx = None
         if close_ts is not None:
             close_ts = _to_timestamp(close_ts)
-            close_idx = int(ts_series.searchsorted(close_ts, side="left"))
+            close_idx = int(ts_series.searchsorted(close_ts, side="right")) - 1
+            if close_idx < 0:
+                close_idx = 0
             if close_idx >= len(ts_series):
                 close_idx = len(ts_series) - 1
         if pnl is None:
@@ -49,7 +51,7 @@ def _combine_trades(position_list, positions_outcomes, df):
                 "sl": float(sl),
                 "tp": float(tp),
                 "side": int(buy_sell),
-                "close_idx": close_idx,
+                "close_idx": max(int(open_idx), close_idx) if close_idx is not None else None,
                 "close_ts": close_ts,
                 "exit_price": exit_price,
                 "result": result,
@@ -78,13 +80,14 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
     trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
 
     fig, ax = plt.subplots(figsize=(12, 6))
+    plt.subplots_adjust(top=0.90)
 
     def frame(i):
         ax.clear()
         start = max(0, i - window + 1)
         end = i + 1
         view = df.iloc[start:end]
-        print(start, end, window, i - window + 1)
+        # Debug prints removed to keep animation clean
         x = list(range(len(view)))
         _draw_candles(
             ax,
@@ -141,24 +144,30 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
         ax.set_ylim(y_min - pad, y_max + pad)
 
         title_ts = df.iloc[i]["timestamp"]
-        ax.set_title(f"{title_ts} | bar {i + 1}/{len(df)}")
+        ax.set_title(f"{title_ts} | bar {i + 1}/{len(df)}", fontsize=18, pad=20)
         ax.grid(alpha=0.2)
-        ax.legend(loc="upper left", fontsize=8)
+        ax.legend(loc="upper left", fontsize=10)
         balance_now = int(results["balance_list"][i])
         initial_balance = int(results["initial_balance"])
         rel_pct = (balance_now / initial_balance * 100) - 100
+        max_balance = max(results["balance_list"][: i + 1])
+        min_balance = min(results["balance_list"][: i + 1])
+        max_rel = (max_balance / initial_balance * 100) - 100
+        min_rel = (min_balance / initial_balance * 100) - 100
         ax.text(
             0.01,
             0.02,
-            f"Balance: {balance_now} | Change: {rel_pct:.2f}%",
+            (
+                f"Balance: {balance_now} | Change: {rel_pct:.2f}% | "
+                f"Max: {max_rel:.2f}% | Min: {min_rel:.2f}%"
+            ),
             transform=ax.transAxes,
             ha="left",
             va="bottom",
-            fontsize=10,
+            fontsize=14,
         )
 
     anim = animation.FuncAnimation(fig, frame, frames=len(df), interval=interval_ms, repeat=False)
-    plt.tight_layout()
     plt.show()
     return anim
 

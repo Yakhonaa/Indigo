@@ -21,6 +21,24 @@ positions_outcomes = []
 wins = 0
 losses = 0
 
+def _reset_state():
+    global balance, initial_balance, sltp, leverage, PnL, target_percentage
+    global position, position_list, balance_list, sub_bars_by_5m, positions_outcomes
+    global wins, losses
+    balance = 500
+    initial_balance = balance
+    sltp = 1.5
+    leverage = 1
+    PnL = 0
+    target_percentage = 2.5
+    position = []
+    position_list = []
+    balance_list = []
+    sub_bars_by_5m = []
+    positions_outcomes = []
+    wins = 0
+    losses = 0
+
 def _parse_ts(ts):
     if ts is None:
         return None
@@ -125,25 +143,45 @@ def read_csv(file_path, maintain_path, main_minutes):
         logic(row, row_idx)
 
 
+def run_backtest(file_path, maintain_path, main_minutes):
+    _reset_state()
+    read_csv(file_path, maintain_path, main_minutes)
+    df = pd.read_csv(file_path)
+    return {
+        "df": df,
+        "position_list": position_list,
+        "positions_outcomes": positions_outcomes,
+        "balance_list": balance_list,
+        "wins": wins,
+        "losses": losses,
+        "balance": balance,
+        "initial_balance": initial_balance,
+    }
+
 
 ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
 indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
 used_indicators = ["MA"]
 indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
-file_path = f"silver_2025-12-01_to_2026-01-01"
-stem = os.path.splitext(file_path)[0]
-maintain_path = "maintain_" + stem.split("_", 1)[1] + ".csv"
-file_path = f"{file_path}_{indicators_name}.csv"
-read_csv(file_path, maintain_path, 15)
-df = pd.read_csv(file_path)
-print(f"Wins: {wins}, Losses: {losses}, Win Rate: {wins/(wins+losses)*100}%")
-print(f"Total PnL: {round(balance - initial_balance, 2)}")
-print(f"Total PnL Percentage: {round(balance / initial_balance * 100, 2)}%")
-print("max balance: ", max(balance_list))
-print("relative max balance: ", round(max(balance_list) / initial_balance * 100 - 100, 2), "%")
-print("lowest balance: ", min(balance_list))
-print("relative lowest balance: ", round(100 - min(balance_list) / initial_balance * 100, 2), "%")
-plt.plot(balance_list)
-plt.show()
+if __name__ == "__main__":
+    file_path = f"silver_2025-12-01_to_2026-01-01"
+    stem = os.path.splitext(file_path)[0]
+    maintain_path = "maintain_" + stem.split("_", 1)[1] + ".csv"
+    file_path = f"{file_path}_{indicators_name}.csv"
+    results = run_backtest(file_path, maintain_path, 15)
+    wins = results["wins"]
+    losses = results["losses"]
+    balance_list = results["balance_list"]
+    balance = results["balance"]
+    initial_balance = results["initial_balance"]
+    print(f"Wins: {wins}, Losses: {losses}, Win Rate: {wins/(wins+losses)*100}%")
+    print(f"Total PnL: {round(balance - initial_balance, 2)}")
+    print(f"Total PnL Percentage: {round(balance / initial_balance * 100, 2)}%")
+    print("max balance: ", max(balance_list))
+    print("relative max balance: ", round(max(balance_list) / initial_balance * 100 - 100, 2), "%")
+    print("lowest balance: ", min(balance_list))
+    print("relative lowest balance: ", round(100 - min(balance_list) / initial_balance * 100, 2), "%")
+    plt.plot(balance_list)
+    plt.show()
 

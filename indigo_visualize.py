@@ -1,0 +1,171 @@
+import os
+import pandas as pd
+from matplotlib import pyplot as plt
+from matplotlib import animation
+
+import indigo_alg as alg
+
+
+def _to_timestamp(value):
+    if value is None or value == "":
+        return None
+    return pd.Timestamp(value)
+
+
+def _combine_trades(position_list, positions_outcomes, df):
+    ts_series = pd.to_datetime(df["timestamp"])
+    trades = []
+    for idx, pos_item in enumerate(position_list):
+        position, open_idx, open_ts = pos_item
+        entry, size, sl, tp, buy_sell = position
+        close_ts = None
+        pnl = None
+        if idx < len(positions_outcomes):
+            close_ts = positions_outcomes[idx][0]
+            pnl = positions_outcomes[idx][1]
+        close_idx = None
+        if close_ts is not None:
+            close_ts = _to_timestamp(close_ts)
+            close_idx = int(ts_series.searchsorted(close_ts, side="left"))
+            if close_idx >= len(ts_series):
+                close_idx = len(ts_series) - 1
+        if pnl is None:
+            result = "OPEN"
+            exit_price = None
+        elif pnl > 0:
+            result = "TP"
+            exit_price = tp
+        elif pnl < 0:
+            result = "SL"
+            exit_price = sl
+        else:
+            result = "EVEN"
+            exit_price = entry
+        trades.append(
+            {
+                "open_idx": int(open_idx),
+                "open_ts": _to_timestamp(open_ts),
+                "entry": float(entry),
+                "sl": float(sl),
+                "tp": float(tp),
+                "side": int(buy_sell),
+                "close_idx": close_idx,
+                "close_ts": close_ts,
+                "exit_price": exit_price,
+                "result": result,
+            }
+        )
+    return trades
+
+
+def _draw_candles(ax, x, o, h, l, c):
+    width = 0.6
+    for i in range(len(o)):
+        xi = x[i]
+        color = "seagreen" if c[i] >= o[i] else "firebrick"
+        ax.vlines(xi, l[i], h[i], color=color, linewidth=1)
+        body_low = min(o[i], c[i])
+        body_high = max(o[i], c[i])
+        height = max(body_high - body_low, 0.01)
+        rect = plt.Rectangle((xi - width / 2, body_low), width, height, color=color, alpha=0.7)
+        ax.add_patch(rect)
+
+
+def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interval_ms=50):
+    results = alg.run_backtest(file_path, maintain_path, main_minutes)
+    df = results["df"].copy().reset_index(drop=True)
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    def frame(i):
+        ax.clear()
+        start = max(0, i - window + 1)
+        end = i + 1
+        view = df.iloc[start:end]
+        print(start, end, window, i - window + 1)
+        x = list(range(len(view)))
+        _draw_candles(
+            ax,
+            x,
+            view["open_bid"].to_numpy(),
+            view["high_bid"].to_numpy(),
+            view["low_bid"].to_numpy(),
+            view["close_bid"].to_numpy(),
+        )
+        if "MA" in view.columns and not view["MA"].isna().all():
+            ax.plot(x, view["MA"].to_numpy(), color="orange", linewidth=1, label="MA")
+        if "EMA" in view.columns and not view["EMA"].isna().all():
+            ax.plot(x, view["EMA"].to_numpy(), color="purple", linewidth=1, label="EMA")
+        if "BB_upper" in view.columns and "BB_lower" in view.columns:
+            if not view["BB_upper"].isna().all():
+                ax.plot(x, view["BB_upper"].to_numpy(), color="gray", linewidth=1, alpha=0.8, label="BB_upper")
+            if not view["BB_lower"].isna().all():
+                ax.plot(x, view["BB_lower"].to_numpy(), color="gray", linewidth=1, alpha=0.8, label="BB_lower")
+        if "BB_mid" in view.columns and not view["BB_mid"].isna().all():
+            ax.plot(x, view["BB_mid"].to_numpy(), color="gray", linewidth=1, alpha=0.6, label="BB_mid")
+        ax.set_xlim(-0.5, max(1, len(view) - 0.5))
+        current_open = float(df.iloc[i]["open_bid"])
+        y_min = current_open * 0.95
+        y_max = current_open * 1.05
+
+        sltp_vals = []
+        for t in trades:
+            if t["open_idx"] > i:
+                continue
+            active_end = i
+            if t["close_idx"] is not None and t["close_idx"] <= i:
+                active_end = t["close_idx"]
+            line_start = max(t["open_idx"], start)
+            line_end = min(active_end, end - 1)
+            if line_end < start:
+                continue
+            x0 = line_start - start
+            x1 = line_end - start
+            ax.hlines(t["sl"], x0, x1, colors="firebrick", linestyles="--", linewidth=1)
+            ax.hlines(t["tp"], x0, x1, colors="seagreen", linestyles="--", linewidth=1)
+            sltp_vals.extend([t["sl"], t["tp"]])
+            if t["open_idx"] >= start and t["open_idx"] < end:
+                ax.scatter(t["open_idx"] - start, t["entry"], c="dodgerblue", s=20, zorder=3)
+            if t["close_idx"] is not None and t["close_idx"] >= start and t["close_idx"] < end and t["close_idx"] <= i:
+                exit_price = t["exit_price"]
+                if exit_price is not None:
+                    color = "seagreen" if t["result"] == "TP" else "firebrick"
+                    ax.scatter(t["close_idx"] - start, exit_price, c=color, s=20, zorder=3)
+
+        if sltp_vals:
+            y_min = min(y_min, min(sltp_vals))
+            y_max = max(y_max, max(sltp_vals))
+        pad = (y_max - y_min) * 0.05 if y_max > y_min else 1.0
+        ax.set_ylim(y_min - pad, y_max + pad)
+
+        title_ts = df.iloc[i]["timestamp"]
+        ax.set_title(f"{title_ts} | bar {i + 1}/{len(df)}")
+        ax.grid(alpha=0.2)
+        ax.legend(loc="upper left", fontsize=8)
+        balance_now = int(results["balance_list"][i])
+        initial_balance = int(results["initial_balance"])
+        rel_pct = (balance_now / initial_balance * 100) - 100
+        ax.text(
+            0.01,
+            0.02,
+            f"Balance: {balance_now} | Change: {rel_pct:.2f}%",
+            transform=ax.transAxes,
+            ha="left",
+            va="bottom",
+            fontsize=10,
+        )
+
+    anim = animation.FuncAnimation(fig, frame, frames=len(df), interval=interval_ms, repeat=False)
+    plt.tight_layout()
+    plt.show()
+    return anim
+
+
+if __name__ == "__main__":
+    base_file = "silver_2026-01-30_to_2026-02-02"
+    stem = os.path.splitext(base_file)[0]
+    maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
+    file_path = f"{base_file}_MA_10.csv"
+    _anim = animate_trades(file_path, maintain_file, main_minutes=15, window=20, interval_ms=50)

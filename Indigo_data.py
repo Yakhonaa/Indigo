@@ -16,8 +16,8 @@ BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real accoun
 # BASE_URL = "https://demo-api-capital.backend-capital.com/" # Demo
 
 # 2. Input your date strings and instrument here
-start_date = "2025-12-01"
-end_date = "2026-02-01"
+start_date = "2026-01-30"
+end_date = "2026-02-02"
 # Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
 epic = "SILVER"
 

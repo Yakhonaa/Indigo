@@ -2,6 +2,7 @@ import os
 import pandas as pd
 from matplotlib import pyplot as plt
 from matplotlib import animation
+from matplotlib.widgets import Button
 
 from MA_strat import Strategy
 import indigo_alg as alg
@@ -74,16 +75,35 @@ def _draw_candles(ax, x, o, h, l, c):
         ax.add_patch(rect)
 
 
-def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interval_ms=50, strategy=Strategy()):
+def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, strategy=Strategy()):
     results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy)
     df = results["df"].copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
 
     fig, ax = plt.subplots(figsize=(12, 6))
-    plt.subplots_adjust(top=0.90)
+    plt.subplots_adjust(top=0.90, bottom=0.12)
+
+    metrics_text = fig.text(
+        0.01,
+        0.02,
+        "",
+        ha="left",
+        va="bottom",
+        fontsize=14,
+    )
+
+    pause_ax = fig.add_axes([0.90, 0.01, 0.08, 0.05])
+    prev_ax = fig.add_axes([0.80, 0.01, 0.08, 0.05])
+    next_ax = fig.add_axes([0.70, 0.01, 0.08, 0.05])
+    pause_button = Button(pause_ax, "Pause")
+    prev_button = Button(prev_ax, "Prev")
+    next_button = Button(next_ax, "Next")
+    paused = {"value": False}
+    frame_state = {"index": 0}
 
     def frame(i):
+        frame_state["index"] = i
         ax.clear()
         start = max(0, i - window + 1)
         end = i + 1
@@ -118,7 +138,7 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
         if len(ma_recent) >= 2:
             ma_span = float(ma_recent.max() - ma_recent.min())
             center = float(ma_recent.iloc[-1])
-            half_range = max(ma_span * 1.5, 0.01)
+            half_range = max(ma_span * 0.5, 0.01)
             y_min = center - half_range
             y_max = center + half_range
         else:
@@ -138,8 +158,9 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
                 continue
             x0 = line_start - start
             x1 = line_end - start
-            ax.hlines(t["sl"], x0, x1, colors="firebrick", linestyles="--", linewidth=1)
-            ax.hlines(t["tp"], x0, x1, colors="seagreen", linestyles="--", linewidth=1)
+            ax.hlines(t["sl"], x0, x1, colors="firebrick", linestyles="--", linewidth=1.5)
+            ax.hlines(t["tp"], x0, x1, colors="seagreen", linestyles="--", linewidth=1.5)
+            ax.hlines(t["entry"], x0, x1, colors="dodgerblue", linestyles="--", linewidth=1.5)
             sltp_vals.extend([t["sl"], t["tp"]])
             if t["open_idx"] >= start and t["open_idx"] < end:
                 ax.scatter(t["open_idx"] - start, t["entry"], c="dodgerblue", s=20, zorder=3)
@@ -166,33 +187,54 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
         min_balance = min(results["balance_list"][: i + 1])
         max_rel = (max_balance / initial_balance * 100) - 100
         min_rel = (min_balance / initial_balance * 100) - 100
-        ax.text(
-            0.01,
-            0.02,
+        metrics_text.set_text(
             (
                 f"Balance: {balance_now} | Change: {rel_pct:.2f}% | "
                 f"Max: {max_rel:.2f}% | Min: {min_rel:.2f}%"
-            ),
-            transform=ax.transAxes,
-            ha="left",
-            va="bottom",
-            fontsize=14,
+            )
         )
 
     anim = animation.FuncAnimation(fig, frame, frames=len(df), interval=interval_ms, repeat=False)
+
+    def _toggle_pause(_event):
+        if paused["value"]:
+            anim.event_source.start()
+            pause_button.label.set_text("Pause")
+        else:
+            anim.event_source.stop()
+            pause_button.label.set_text("Resume")
+        paused["value"] = not paused["value"]
+
+    pause_button.on_clicked(_toggle_pause)
+
+    def _step(delta):
+        if not paused["value"]:
+            return
+        next_idx = max(0, min(len(df) - 1, frame_state["index"] + delta))
+        frame_state["index"] = next_idx
+        frame(next_idx)
+        fig.canvas.draw_idle()
+
+    def _prev(_event):
+        _step(-1)
+
+    def _next(_event):
+        _step(1)
+
+    prev_button.on_clicked(_prev)
+    next_button.on_clicked(_next)
     plt.show()
     return anim
 
 
 if __name__ == "__main__":
-    ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
+    ma_period, ema_period, bb_period, bb_std = 30, 20, 20, 2
     indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
-    used_indicators = ["MA", "BB"]
+    used_indicators = ["MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
-    strategy = Strategy()
     base_file = "silver_2025-12-01_to_2026-01-01"
     stem = os.path.splitext(base_file)[0]
     maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
     file_path = f"{base_file}_{indicators_name}.csv"
-    _anim = animate_trades(file_path, maintain_file, main_minutes=15, window=20, interval_ms=50)
+    _anim = animate_trades(file_path, maintain_file, main_minutes=60, window=40, interval_ms=50)

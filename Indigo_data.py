@@ -173,9 +173,9 @@ def fetch_silver_data(epic, start, end):
     prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_15", cst=cst, security_token=security_token)
     df = _bars_to_df(prices)
 
-    ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
+    ma_period, ema_period, bb_period, bb_std = 30, 20, 20, 2
     indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
-    used_indicators = ["MA", "BB"]
+    used_indicators = ["MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
     indicators_df = add_indicators(df, used_indicators, ma_period, ema_period, bb_period, bb_std)

@@ -23,50 +23,6 @@ def _parse_ts(ts):
         return None
     return pd.Timestamp(ts)
 
-def close_deal(is_tp, timestamp, strategy):
-    # for recording purposes
-    global positions_outcomes, wins, losses 
-    balance = strategy.balance
-    entry, size, sl, tp, buy_sell = strategy.position
-    balance_beginning = balance
-    if is_tp:
-        balance += abs(entry - tp) * size
-        wins += 1
-    else:
-        balance -= abs(entry - sl) * size
-        losses += 1
-    strategy.balance = balance
-    positions_outcomes.append([timestamp, balance - balance_beginning])
-    strategy.position = []
-
-
-def Maintain(bar, strategy):
-    """SL/TP only; no entry. Uses bar high/low."""
-    position = strategy.position
-    entry, size, sl, tp, buy_sell = position
-    if not strategy.position:
-        return
-    high_bid = float(bar["high_bid"])
-    high_ask = float(bar["high_ask"])
-    low_bid = float(bar["low_bid"])
-    low_ask = float(bar["low_ask"])
-    timestamp = bar["timestamp"]
-    if buy_sell == 1:
-        if low_bid <= sl:
-            close_deal(False, timestamp, strategy)
-            return
-        if high_bid >= tp:
-            close_deal(True, timestamp, strategy)
-            return
-    if buy_sell == -1:
-        if high_ask >= sl:
-            close_deal(False, timestamp, strategy)
-            return
-        if low_ask <= tp:
-            close_deal(True, timestamp, strategy)
-            return
-
-
 def build_sub_bars_by_5m(rows_5m, rows_1m, main_minutes):
     out = []
     for i in range(len(rows_5m)):
@@ -90,7 +46,7 @@ def operate_csv(file_path, maintain_path, main_minutes, strategy):
             strategy.logic(row, prev_row, row_idx)
             if strategy.position:
                 for bar in sub_bars_by_5m[row_idx]:
-                    Maintain(bar, strategy)
+                    strategy.maintain(bar)
                     if not strategy.position:
                         break
             balance_list.append(round(strategy.balance, 2))
@@ -102,14 +58,14 @@ def run_backtest(file_path, maintain_path, main_minutes, strategy):
     return {
         "df": df,
         "position_list": strategy.position_list,
-        "positions_outcomes": positions_outcomes,
+        "positions_outcomes": strategy.positions_outcomes,
         "balance_list": balance_list,
-        "wins": wins,
-        "losses": losses,
-        "balance": balance,
-        "initial_balance": initial_balance,
+        "wins": strategy.wins,
+        "losses": strategy.losses,
+        "balance": strategy.balance,
+        "initial_balance": strategy.initial_balance,
     }
-ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
+ma_period, ema_period, bb_period, bb_std = 30, 20, 20, 2
 indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
 used_indicators = ["MA"]
 indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])

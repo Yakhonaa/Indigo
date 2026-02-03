@@ -3,6 +3,7 @@ import pandas as pd
 from matplotlib import pyplot as plt
 from matplotlib import animation
 
+from MA_strat import Strategy
 import indigo_alg as alg
 
 
@@ -73,8 +74,8 @@ def _draw_candles(ax, x, o, h, l, c):
         ax.add_patch(rect)
 
 
-def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interval_ms=50):
-    results = alg.run_backtest(file_path, maintain_path, main_minutes)
+def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interval_ms=50, strategy=Strategy()):
+    results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy)
     df = results["df"].copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
@@ -184,8 +185,14 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
 
 
 if __name__ == "__main__":
-    base_file = "silver_2026-01-30_to_2026-02-02"
+    ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
+    indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
+    used_indicators = ["MA", "BB"]
+    indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
+
+    strategy = Strategy()
+    base_file = "silver_2025-12-01_to_2026-01-01"
     stem = os.path.splitext(base_file)[0]
     maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
-    file_path = f"{base_file}_MA_10.csv"
+    file_path = f"{base_file}_{indicators_name}.csv"
     _anim = animate_trades(file_path, maintain_file, main_minutes=15, window=20, interval_ms=50)

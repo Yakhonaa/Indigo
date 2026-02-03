@@ -16,8 +16,6 @@ BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real accoun
 # BASE_URL = "https://demo-api-capital.backend-capital.com/" # Demo
 
 # 2. Input your date strings and instrument here
-start_date = "2026-01-30"
-end_date = "2026-02-02"
 # Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
 epic = "SILVER"
 
@@ -177,7 +175,7 @@ def fetch_silver_data(epic, start, end):
 
     ma_period, ema_period, bb_period, bb_std = 10, 20, 20, 2
     indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
-    used_indicators = ["MA"]
+    used_indicators = ["MA", "BB"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
     indicators_df = add_indicators(df, used_indicators, ma_period, ema_period, bb_period, bb_std)
@@ -217,4 +215,6 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
 
 
 if __name__ == "__main__":
+    start_date = "2025-12-01"
+    end_date = "2026-01-01"
     fetch_silver_data(epic, start_date, end_date)

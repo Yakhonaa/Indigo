@@ -110,8 +110,19 @@ def animate_trades(file_path, maintain_path, main_minutes=15, window=20, interva
             ax.plot(x, view["BB_mid"].to_numpy(), color="gray", linewidth=1, alpha=0.6, label="BB_mid")
         ax.set_xlim(-0.5, max(1, len(view) - 0.5))
         current_open = float(df.iloc[i]["open_bid"])
-        y_min = current_open * 0.95
-        y_max = current_open * 1.05
+        if "MA" in df.columns:
+            ma_recent = df["MA"].iloc[max(0, i - 9) : i + 1].dropna()
+        else:
+            ma_recent = pd.Series(dtype=float)
+        if len(ma_recent) >= 2:
+            ma_span = float(ma_recent.max() - ma_recent.min())
+            center = float(ma_recent.iloc[-1])
+            half_range = max(ma_span * 1.5, 0.01)
+            y_min = center - half_range
+            y_max = center + half_range
+        else:
+            y_min = current_open * 0.95
+            y_max = current_open * 1.05
 
         sltp_vals = []
         for t in trades:

@@ -89,8 +89,8 @@ def _setup_indicator_axes(fig, has_rsi):
     return ax_price, ax_rsi
 
 
-def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, strategy=Strategy()):
-    results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy)
+def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, strategy=Strategy(), used_indicators=None):
+    results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicators)
     df = results["df"].copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
@@ -277,4 +277,11 @@ if __name__ == "__main__":
     maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
     file_path = f"{file_path}_{indicators_name}.csv"
-    _anim = animate_trades(file_path, maintain_file, main_minutes=60, window=40, interval_ms=50)
+    _anim = animate_trades(
+        file_path,
+        maintain_file,
+        main_minutes=60,
+        window=40,
+        interval_ms=50,
+        used_indicators=used_indicators,
+    )

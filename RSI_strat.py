@@ -68,21 +68,24 @@ class Strategy:
         low_bid = float(bar["low_bid"])
         low_ask = float(bar["low_ask"])
         timestamp = bar["timestamp"]
+        open_bid = float(bar["open_bid"])
+        open_ask = float(bar["open_ask"])
+        RSI = float(row["RSI"])
         if buy_sell == 1:
-            if low_bid <= sl:
-                close_price = sl
+            if RSI <= self.rsi_high - 1:
+                close_price = open_bid
                 self.close_deal(False, close_price, timestamp)
                 return
-            if high_bid / tp >= 1:
-                close_price = tp * 1
+            if RSI >= self.rsi_high + 2:
+                close_price = open_bid
                 self.close_deal(True, close_price, timestamp)
                 return
         if buy_sell == -1:
-            if high_ask >= sl:
+            if RSI >= self.rsi_low + 1:
                 close_price = sl
                 self.close_deal(False, close_price, timestamp)
                 return
-            if low_ask / tp <= 1:
+            if RSI <= self.low - 2:
                 close_price = tp * 1
                 self.close_deal(True, close_price, timestamp)
                 return

@@ -33,7 +33,99 @@ def build_sub_bars_by_5m(rows_5m, rows_1m, main_minutes):
     return out
 
 
-def operate_csv(file_path, maintain_path, main_minutes, strategy):
+def _safe_float(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _build_dynamic_bar(bars):
+    first = bars[0]
+    last = bars[-1]
+    high_bid = max(_safe_float(b["high_bid"]) for b in bars)
+    high_ask = max(_safe_float(b["high_ask"]) for b in bars)
+    low_bid = min(_safe_float(b["low_bid"]) for b in bars)
+    low_ask = min(_safe_float(b["low_ask"]) for b in bars)
+    volume = sum(_safe_float(b.get("volume", 0)) or 0 for b in bars)
+    return {
+        "open_bid": _safe_float(first["open_bid"]),
+        "open_ask": _safe_float(first["open_ask"]),
+        "high_bid": high_bid,
+        "high_ask": high_ask,
+        "low_bid": low_bid,
+        "low_ask": low_ask,
+        "close_bid": _safe_float(last["close_bid"]),
+        "close_ask": _safe_float(last["close_ask"]),
+        "volume": volume,
+        "timestamp": last["timestamp"],
+    }
+
+
+def _calc_indicators(close_series, used_indicators):
+    s = pd.Series(close_series, dtype=float)
+    out = {}
+    if "MA" in used_indicators and len(s) >= ma_period:
+        out["MA"] = s.rolling(window=ma_period).mean().iloc[-1]
+    if "EMA" in used_indicators and len(s) >= ema_period:
+        out["EMA"] = s.ewm(span=ema_period, adjust=False).mean().iloc[-1]
+    if "BB" in used_indicators and len(s) >= bb_period:
+        sma = s.rolling(window=bb_period).mean()
+        std = s.rolling(window=bb_period).std()
+        out["BB_upper"] = (sma + std * bb_std).iloc[-1]
+        out["BB_lower"] = (sma - std * bb_std).iloc[-1]
+        out["BB_mid"] = sma.iloc[-1]
+    if "RSI" in used_indicators and len(s) >= rsi_period + 1:
+        delta = s.diff()
+        gain = delta.where(delta > 0, 0.0)
+        loss = -delta.where(delta < 0, 0.0)
+        avg_gain = gain.rolling(window=rsi_period).mean()
+        avg_loss = loss.rolling(window=rsi_period).mean()
+        rs = avg_gain / avg_loss.replace(0, pd.NA)
+        out["RSI"] = (100 - (100 / (1 + rs))).iloc[-1]
+    return out
+
+
+def _extract_indicators(row, used_indicators):
+    if row is None:
+        return {}
+    out = {}
+    keys = []
+    if "MA" in used_indicators:
+        keys.append("MA")
+    if "EMA" in used_indicators:
+        keys.append("EMA")
+    if "BB" in used_indicators:
+        keys.extend(["BB_upper", "BB_lower", "BB_mid"])
+    if "RSI" in used_indicators:
+        keys.append("RSI")
+    for key in keys:
+        if key in row and row[key] != "":
+            out[key] = _safe_float(row[key])
+    return out
+
+
+def dynamic_data(rows_5m, row_idx, bars_so_far, used_indicators):
+    # Avoid "future leak": for the first 5m bar, use previous main-bar indicators only.
+    prev_main = rows_5m[row_idx - 1] if row_idx > 0 else None
+    if len(bars_so_far) <= 1:
+        dynamic_bar = dict(prev_main) if prev_main is not None else dict(rows_5m[0])
+        dynamic_bar.update(_extract_indicators(prev_main, used_indicators))
+        return dynamic_bar
+
+    # Build immature bar from completed 5m bars only (exclude current bar).
+    dynamic_bar = _build_dynamic_bar(bars_so_far[:-1])
+    lookback = max(ma_period, ema_period, bb_period, rsi_period)
+    start_idx = max(0, row_idx - lookback + 1)
+    history = rows_5m[start_idx:row_idx]
+    close_series = [_safe_float(r["close_bid"]) for r in history]
+    close_series.append(dynamic_bar["close_bid"])
+    indicators = _calc_indicators([v for v in close_series if v is not None], used_indicators)
+    dynamic_bar.update(indicators)
+    return dynamic_bar
+
+
+def operate_csv(file_path, maintain_path, main_minutes, strategy, used_indicators):
     global sub_bars_by_5m
     with open(file_path, mode="r", encoding="utf-8") as f:
         rows_5m = list(csv.DictReader(f))
@@ -45,15 +137,20 @@ def operate_csv(file_path, maintain_path, main_minutes, strategy):
             prev_row = rows_5m[row_idx - 1]
             strategy.logic(row, prev_row, row_idx)
             if strategy.position:
+                bars_so_far = []
                 for bar in sub_bars_by_5m[row_idx]:
-                    strategy.maintain(bar, row)
+                    bars_so_far.append(bar)
+                    dynamic_row = dynamic_data(rows_5m, row_idx, bars_so_far, used_indicators)
+                    strategy.maintain(bar, dynamic_row)
                     if not strategy.position:
                         break
             balance_list.append(round(strategy.balance, 2))
 
 
-def run_backtest(file_path, maintain_path, main_minutes, strategy):
-    operate_csv(file_path, maintain_path, main_minutes, strategy)
+def run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicators=None):
+    if used_indicators is None:
+        used_indicators = ["MA", "EMA", "BB", "RSI"]
+    operate_csv(file_path, maintain_path, main_minutes, strategy, used_indicators)
     df = pd.read_csv(file_path)
     return {
         "df": df,
@@ -77,7 +174,7 @@ if __name__ == "__main__":
     maintain_path = "maintain_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
     file_path = f"{file_path}_{indicators_name}.csv"
-    results = run_backtest(file_path, maintain_path, MAIN_MINUTES, strategy)
+    results = run_backtest(file_path, maintain_path, MAIN_MINUTES, strategy, used_indicators)
 
     wins = results["wins"]
     losses = results["losses"]

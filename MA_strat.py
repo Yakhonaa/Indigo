@@ -53,7 +53,7 @@ class Strategy:
         self.position = []
 
 
-    def maintain(self, bar):
+    def maintain(self, bar, row=None):
         """SL/TP only; no entry. Uses bar high/low."""
         position = self.position
         entry, size, sl, tp, buy_sell = position

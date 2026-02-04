@@ -5,9 +5,8 @@ from matplotlib import animation
 from matplotlib.widgets import Button
 from matplotlib import gridspec
 
-from RSI_strat import Strategy
 import indigo_alg as alg
-
+from RSI_BB_strat import Strategy
 
 def _to_timestamp(value):
     if value is None or value == "":
@@ -23,9 +22,12 @@ def _combine_trades(position_list, positions_outcomes, df):
         entry, size, sl, tp, buy_sell = position
         close_ts = None
         pnl = None
+        close_price = None
         if idx < len(positions_outcomes):
             close_ts = positions_outcomes[idx][0]
             pnl = positions_outcomes[idx][1]
+            if len(positions_outcomes[idx]) > 2:
+                close_price = positions_outcomes[idx][2]
         close_idx = None
         if close_ts is not None:
             close_ts = _to_timestamp(close_ts)
@@ -39,13 +41,13 @@ def _combine_trades(position_list, positions_outcomes, df):
             exit_price = None
         elif pnl > 0:
             result = "TP"
-            exit_price = tp
+            exit_price = close_price if close_price is not None else tp
         elif pnl < 0:
             result = "SL"
-            exit_price = sl
+            exit_price = close_price if close_price is not None else sl
         else:
             result = "EVEN"
-            exit_price = entry
+            exit_price = close_price if close_price is not None else entry
         trades.append(
             {
                 "open_idx": int(open_idx),
@@ -266,15 +268,16 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
 
 
 if __name__ == "__main__":
-    ma_period, ema_period, bb_period, bb_std, rsi_period = 14, 20, 20, 2, 14
+    ma_period, ema_period, bb_period, bb_std, rsi_period = 10, 20, 20, 2, 14
     indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}", "RSI": f"{rsi_period}"}
-    used_indicators = ["RSI", "MA"]
+    used_indicators = ["RSI", "BB", "MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
     MAIN_MINUTES = 60
+    epic = "USDJPY"
 
-    file_path = "silver_2025-12-01_to_2026-01-01"
+    file_path = f"{epic}_2025-12-01_to_2026-01-01"
     stem = os.path.splitext(file_path)[0]
-    maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
+    maintain_file = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
     file_path = f"{file_path}_{indicators_name}.csv"
     _anim = animate_trades(

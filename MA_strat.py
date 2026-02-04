@@ -49,7 +49,7 @@ class Strategy:
         else:
             self.balance -= abs(entry - close_price) * size
             self.losses += 1
-        self.positions_outcomes.append([timestamp, self.balance - balance_beginning])
+        self.positions_outcomes.append([timestamp, self.balance - balance_beginning, close_price])
         self.position = []
 
 

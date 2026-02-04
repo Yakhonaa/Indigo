@@ -1,3 +1,6 @@
+from typing import Sized
+
+
 class Strategy:
     def __init__(self):
         self.position = []  
@@ -14,6 +17,7 @@ class Strategy:
         self.index_of_last_position = -1
         self.rsi_low = 50
         self.rsi_high = 50
+        self.RSI_open = 0
 
 
     def logic(self, row, prev_row, row_idx):
@@ -33,6 +37,7 @@ class Strategy:
                 sl = open_bid - (target / size / self.sltp)
                 tp = open_bid + (target / size)
                 self.position = [open_ask, size, sl, tp, 1]
+                self.RSI_open = RSI
             #elif RSI > self.rsi_high: # only logic there is
               #  size = self.balance * self.leverage / open_bid
               #  sl = open_ask + (target / size / self.sltp)
@@ -43,17 +48,20 @@ class Strategy:
                 self.position = [round(x, 2) for x in self.position]
                 self.position_list.append([self.position, row_idx, timestamp])
     
-    def close_deal(self, is_tp, close_price,timestamp):
+    def close_deal(self, close_price,timestamp):
         # for recording purposes
         entry, size, sl, tp, buy_sell = self.position
         balance_beginning = self.balance
+        balance_change = (close_price - entry) * buy_sell * size
+        is_tp = balance_change > 0
+        print(entry, close_price, size, balance_change, is_tp, self.balance)
         if is_tp:
-            self.balance += abs(entry - close_price) * size
+            self.balance += balance_change
             self.wins += 1
         else:
-            self.balance -= abs(entry - close_price) * size
+            self.balance += balance_change
             self.losses += 1
-        self.positions_outcomes.append([timestamp, self.balance - balance_beginning])
+        self.positions_outcomes.append([timestamp, self.balance - balance_beginning, close_price])
         self.position = []
 
 
@@ -72,22 +80,22 @@ class Strategy:
         open_ask = float(bar["open_ask"])
         RSI = float(row["RSI"])
         if buy_sell == 1:
-            if RSI <= self.rsi_high - 1:
+            if RSI <= self.RSI_open - 5:
                 close_price = open_bid
-                self.close_deal(False, close_price, timestamp)
+                self.close_deal(close_price, timestamp)
                 return
-            if RSI >= self.rsi_high + 2:
+            if RSI >= self.RSI_open + 10:
                 close_price = open_bid
-                self.close_deal(True, close_price, timestamp)
+                self.close_deal(close_price, timestamp)
                 return
         if buy_sell == -1:
             if RSI >= self.rsi_low + 1:
                 close_price = sl
-                self.close_deal(False, close_price, timestamp)
+                self.close_deal(close_price, timestamp)
                 return
             if RSI <= self.low - 2:
                 close_price = tp * 1
-                self.close_deal(True, close_price, timestamp)
+                self.close_deal(close_price, timestamp)
                 return
 
         

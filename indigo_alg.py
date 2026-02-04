@@ -12,7 +12,7 @@ strategy = Strategy()
 
 balance = strategy.balance
 initial_balance = balance
-balance_list = [initial_balance]
+balance_list = []
 sub_bars_by_5m = []
 positions_outcomes = []
 wins = 0
@@ -86,6 +86,19 @@ def _calc_indicators(close_series, used_indicators):
     return out
 
 
+def _indicator_lookback(used_indicators):
+    lookback = 0
+    if "MA" in used_indicators:
+        lookback = max(lookback, ma_period)
+    if "EMA" in used_indicators:
+        lookback = max(lookback, ema_period)
+    if "BB" in used_indicators:
+        lookback = max(lookback, bb_period)
+    if "RSI" in used_indicators:
+        lookback = max(lookback, rsi_period + 1)
+    return lookback
+
+
 def _extract_indicators(row, used_indicators):
     if row is None:
         return {}
@@ -125,14 +138,36 @@ def dynamic_data(rows_5m, row_idx, bars_so_far, used_indicators):
     return dynamic_bar
 
 
+def _reset_strategy_state(strategy):
+    if hasattr(strategy, "initial_balance"):
+        strategy.balance = strategy.initial_balance
+    else:
+        strategy.initial_balance = strategy.balance
+    strategy.position = []
+    strategy.position_list = []
+    strategy.positions_outcomes = []
+    strategy.wins = 0
+    strategy.losses = 0
+    if hasattr(strategy, "index_of_last_position"):
+        strategy.index_of_last_position = -1
+    if hasattr(strategy, "PnL"):
+        strategy.PnL = 0
+
+
 def operate_csv(file_path, maintain_path, main_minutes, strategy, used_indicators):
     global sub_bars_by_5m
+    global balance_list
     with open(file_path, mode="r", encoding="utf-8") as f:
         rows_5m = list(csv.DictReader(f))
     with open(maintain_path, mode="r", encoding="utf-8") as f:
         rows_1m = list(csv.DictReader(f))
     sub_bars_by_5m = build_sub_bars_by_5m(rows_5m, rows_1m, main_minutes)
+    min_row_idx = max(1, _indicator_lookback(used_indicators))
+    balance_list = []
     for row_idx, row in enumerate(rows_5m):
+        if row_idx < min_row_idx:
+            balance_list.append(round(strategy.balance, 2))
+            continue
         if row_idx > 0:
             prev_row = rows_5m[row_idx - 1]
             strategy.logic(row, prev_row, row_idx)
@@ -144,12 +179,13 @@ def operate_csv(file_path, maintain_path, main_minutes, strategy, used_indicator
                     strategy.maintain(bar, dynamic_row)
                     if not strategy.position:
                         break
-            balance_list.append(round(strategy.balance, 2))
+        balance_list.append(round(strategy.balance, 2))
 
 
 def run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicators=None):
     if used_indicators is None:
         used_indicators = ["MA", "EMA", "BB", "RSI"]
+    _reset_strategy_state(strategy)
     operate_csv(file_path, maintain_path, main_minutes, strategy, used_indicators)
     df = pd.read_csv(file_path)
     return {
@@ -169,9 +205,10 @@ used_indicators = ["RSI", "MA"]
 indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
 if __name__ == "__main__":
-    file_path = f"silver_2025-12-01_to_2026-01-01"
+    epic = "USDJPY"
+    file_path = f"{epic}_2025-12-01_to_2026-01-01"
     stem = os.path.splitext(file_path)[0]
-    maintain_path = "maintain_" + stem.split("_", 1)[1] + ".csv"
+    maintain_path = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
     file_path = f"{file_path}_{indicators_name}.csv"
     results = run_backtest(file_path, maintain_path, MAIN_MINUTES, strategy, used_indicators)

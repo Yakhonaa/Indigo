@@ -160,7 +160,7 @@ def fetch_maintain_data(epic, start, end, cst=None, security_token=None, file_st
     df = _bars_to_df(prices)
     name_start = file_start if file_start is not None else (start[:10] if "T" in start else start)
     name_end = file_end if file_end is not None else (end[:10] if "T" in end else end)
-    file_name = f"maintain_{name_start}_to_{name_end}.csv"
+    file_name = f"maintain_{epic}_{name_start}_to_{name_end}.csv"
     df.to_csv(file_name, index=False)
     print(f"Saved {len(df)} rows to {file_name}")
     return file_name
@@ -172,14 +172,14 @@ def fetch_silver_data(epic, start, end, main_resolution, main_minutes):
     prices, _ = fetch_historical_prices(epic, start, end, resolution=main_resolution, cst=cst, security_token=security_token)
     df = _bars_to_df(prices)
 
-    ma_period, ema_period, bb_period, bb_std, rsi_period = 14, 20, 20, 2, 14
+    ma_period, ema_period, bb_period, bb_std, rsi_period = 10, 20, 20, 2, 14
     indicators_parameters = {
         "MA": f"{ma_period}",
         "EMA": f"{ema_period}",
         "BB": f"{bb_period}_{bb_std}",
         "RSI": f"{rsi_period}",
     }
-    used_indicators = ["RSI", "MA"]
+    used_indicators = ["RSI", "BB", "MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
     indicators_df = add_indicators(
@@ -187,7 +187,7 @@ def fetch_silver_data(epic, start, end, main_resolution, main_minutes):
     )
 
 
-    file_name = f"silver_{main_minutes}_{start}_to_{end}_{indicators_name}.csv"
+    file_name = f"{epic}_{main_minutes}_{start}_to_{end}_{indicators_name}.csv"
     indicators_df.to_csv(file_name, index=False)
     print(f"Saved {len(indicators_df)} rows to {file_name}")
     first_ts = indicators_df.iloc[0]["timestamp"]
@@ -232,7 +232,7 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
 if __name__ == "__main__":
     start_date = "2025-12-01"
     end_date = "2026-01-01"
-    epic = "SILVER"
+    epic = "USDJPY"
     # Main timeframe for strategy bars (set to "HOUR" + 60 for 1H data)
     MAIN_RESOLUTION = "HOUR"
     MAIN_MINUTES = 60

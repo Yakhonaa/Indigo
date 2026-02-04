@@ -3,8 +3,9 @@ import pandas as pd
 from matplotlib import pyplot as plt
 from matplotlib import animation
 from matplotlib.widgets import Button
+from matplotlib import gridspec
 
-from MA_strat import Strategy
+from RSI_strat import Strategy
 import indigo_alg as alg
 
 
@@ -75,14 +76,29 @@ def _draw_candles(ax, x, o, h, l, c):
         ax.add_patch(rect)
 
 
+def _setup_indicator_axes(fig, has_rsi):
+    if not has_rsi:
+        ax_price = fig.add_subplot(111)
+        return ax_price, None
+    gs = gridspec.GridSpec(2, 1, height_ratios=[4, 1], hspace=0.05)
+    ax_price = fig.add_subplot(gs[0, 0])
+    ax_rsi = fig.add_subplot(gs[1, 0], sharex=ax_price)
+    ax_rsi.set_ylim(0, 100)
+    ax_rsi.set_yticks([0, 30, 70, 100])
+    ax_rsi.grid(alpha=0.2)
+    return ax_price, ax_rsi
+
+
 def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, strategy=Strategy()):
     results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy)
     df = results["df"].copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     trades = _combine_trades(results["position_list"], results["positions_outcomes"], df)
 
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig = plt.figure(figsize=(12, 6))
     plt.subplots_adjust(top=0.90, bottom=0.12)
+    has_rsi = "RSI" in df.columns
+    ax, rsi_ax = _setup_indicator_axes(fig, has_rsi)
 
     metrics_text = fig.text(
         0.01,
@@ -105,6 +121,8 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
     def frame(i):
         frame_state["index"] = i
         ax.clear()
+        if rsi_ax is not None:
+            rsi_ax.clear()
         start = max(0, i - window + 1)
         end = i + 1
         view = df.iloc[start:end]
@@ -129,7 +147,27 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
                 ax.plot(x, view["BB_lower"].to_numpy(), color="gray", linewidth=1, alpha=0.8, label="BB_lower")
         if "BB_mid" in view.columns and not view["BB_mid"].isna().all():
             ax.plot(x, view["BB_mid"].to_numpy(), color="gray", linewidth=1, alpha=0.6, label="BB_mid")
+        if rsi_ax is not None and not view["RSI"].isna().all():
+            rsi_ax.plot(x, view["RSI"].to_numpy(), color="teal", linewidth=1, label="RSI")
+            rsi_ax.axhline(70, color="firebrick", linestyle="--", linewidth=1)
+            rsi_ax.axhline(30, color="seagreen", linestyle="--", linewidth=1)
+            rsi_ax.set_ylim(0, 100)
+            rsi_ax.set_yticks([0, 30, 70, 100])
+            rsi_ax.grid(alpha=0.2)
         ax.set_xlim(-0.5, max(1, len(view) - 0.5))
+        if rsi_ax is not None:
+            rsi_ax.set_xlim(-0.5, max(1, len(view) - 0.5))
+            rsi_current = df.iloc[i].get("RSI")
+            if pd.notna(rsi_current):
+                rsi_ax.text(
+                    0.99,
+                    0.85,
+                    f"RSI: {rsi_current:.2f}",
+                    transform=rsi_ax.transAxes,
+                    ha="right",
+                    va="top",
+                    fontsize=9,
+                )
         current_open = float(df.iloc[i]["open_bid"])
         if "MA" in df.columns:
             ma_recent = df["MA"].iloc[max(0, i - 9) : i + 1].dropna()
@@ -138,7 +176,7 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
         if len(ma_recent) >= 2:
             ma_span = float(ma_recent.max() - ma_recent.min())
             center = float(ma_recent.iloc[-1])
-            half_range = max(ma_span * 0.5, 0.01)
+            half_range = max(ma_span * 1.5, 0.01)
             y_min = center - half_range
             y_max = center + half_range
         else:
@@ -228,13 +266,15 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
 
 
 if __name__ == "__main__":
-    ma_period, ema_period, bb_period, bb_std = 30, 20, 20, 2
-    indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
-    used_indicators = ["MA"]
+    ma_period, ema_period, bb_period, bb_std, rsi_period = 14, 20, 20, 2, 14
+    indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}", "RSI": f"{rsi_period}"}
+    used_indicators = ["RSI", "MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
+    MAIN_MINUTES = 60
 
-    base_file = "silver_2025-12-01_to_2026-01-01"
-    stem = os.path.splitext(base_file)[0]
+    file_path = "silver_2025-12-01_to_2026-01-01"
+    stem = os.path.splitext(file_path)[0]
     maintain_file = "maintain_" + stem.split("_", 1)[1] + ".csv"
-    file_path = f"{base_file}_{indicators_name}.csv"
+    file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
+    file_path = f"{file_path}_{indicators_name}.csv"
     _anim = animate_trades(file_path, maintain_file, main_minutes=60, window=40, interval_ms=50)

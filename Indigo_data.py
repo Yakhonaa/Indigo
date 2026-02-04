@@ -17,7 +17,6 @@ BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real accoun
 
 # 2. Input your date strings and instrument here
 # Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
-epic = "SILVER"
 
 
 def _get_encryption_key():
@@ -75,7 +74,7 @@ def create_session():
 
 
 # Minutes per bar for pagination (next page starts after last bar)
-_RESOLUTION_MINUTES = {"MINUTE": 1, "MINUTE_5": 5, "MINUTE_15": 15}
+_RESOLUTION_MINUTES = {"MINUTE": 1, "MINUTE_5": 5, "MINUTE_15": 15, "HOUR": 60}
 
 
 def fetch_historical_prices(epic, start, end, resolution="MINUTE_5", cst=None, security_token=None, max_per_request=999):
@@ -167,21 +166,28 @@ def fetch_maintain_data(epic, start, end, cst=None, security_token=None, file_st
     return file_name
 
 
-def fetch_silver_data(epic, start, end):
-    """Fetch 15-minute bars (logic) and 5-minute bars (maintenance). Maintain starts at silver's first bar so times align."""
+def fetch_silver_data(epic, start, end, main_resolution, main_minutes):
+    """Fetch main bars (logic) and 5-minute bars (maintenance). Maintain starts at first main bar so times align."""
     cst, security_token = create_session()
-    prices, _ = fetch_historical_prices(epic, start, end, resolution="MINUTE_15", cst=cst, security_token=security_token)
+    prices, _ = fetch_historical_prices(epic, start, end, resolution=main_resolution, cst=cst, security_token=security_token)
     df = _bars_to_df(prices)
 
-    ma_period, ema_period, bb_period, bb_std = 30, 20, 20, 2
-    indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}"}
-    used_indicators = ["MA"]
+    ma_period, ema_period, bb_period, bb_std, rsi_period = 14, 20, 20, 2, 14
+    indicators_parameters = {
+        "MA": f"{ma_period}",
+        "EMA": f"{ema_period}",
+        "BB": f"{bb_period}_{bb_std}",
+        "RSI": f"{rsi_period}",
+    }
+    used_indicators = ["RSI", "MA"]
     indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
-    indicators_df = add_indicators(df, used_indicators, ma_period, ema_period, bb_period, bb_std)
+    indicators_df = add_indicators(
+        df, used_indicators, ma_period, ema_period, bb_period, bb_std, rsi_period
+    )
 
 
-    file_name = f"silver_{start}_to_{end}_{indicators_name}.csv"
+    file_name = f"silver_{main_minutes}_{start}_to_{end}_{indicators_name}.csv"
     indicators_df.to_csv(file_name, index=False)
     print(f"Saved {len(indicators_df)} rows to {file_name}")
     first_ts = indicators_df.iloc[0]["timestamp"]
@@ -190,7 +196,7 @@ def fetch_silver_data(epic, start, end):
     fetch_maintain_data(epic, maintain_from, end_iso, cst=cst, security_token=security_token, file_start=start, file_end=end)
 
 
-def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, bb_std):
+def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, bb_std, rsi_period):
     working_df = df.copy()
     lookbacks = [0]
 
@@ -208,6 +214,15 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
         working_df["BB_lower"] = sma - (std * bb_std)
         working_df["BB_mid"] = sma
         lookbacks.append(bb_period)
+    if "RSI" in indicators_to_include:
+        delta = working_df["close_bid"].diff()
+        gain = delta.where(delta > 0, 0.0)
+        loss = -delta.where(delta < 0, 0.0)
+        avg_gain = gain.rolling(window=rsi_period).mean()
+        avg_loss = loss.rolling(window=rsi_period).mean()
+        rs = avg_gain / avg_loss.replace(0, pd.NA)
+        working_df["RSI"] = 100 - (100 / (1 + rs))
+        lookbacks.append(rsi_period)
 
     max_warmup = max(lookbacks)
     cleaned_df = working_df.iloc[max_warmup:].copy()
@@ -217,4 +232,9 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
 if __name__ == "__main__":
     start_date = "2025-12-01"
     end_date = "2026-01-01"
-    fetch_silver_data(epic, start_date, end_date)
+    epic = "SILVER"
+    # Main timeframe for strategy bars (set to "HOUR" + 60 for 1H data)
+    MAIN_RESOLUTION = "HOUR"
+    MAIN_MINUTES = 60
+    # Example: set MAIN_RESOLUTION = "HOUR" and MAIN_MINUTES = 60 for 1H bars
+    fetch_silver_data(epic, start_date, end_date, MAIN_RESOLUTION, MAIN_MINUTES)

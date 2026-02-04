@@ -2,15 +2,16 @@ class Strategy:
     def __init__(self):
         self.position = []  
         self.balance = 500
-        self.target_percentage = 1.5
+        self.target_percentage = 5
         self.leverage = 1
-        self.sltp = 2
+        self.sltp = 3
         self.PnL = 0
         self.position_list = [] 
         self.positions_outcomes = []
         self.initial_balance = self.balance
         self.wins = 0
         self.losses = 0
+        self.index_of_last_position = -1
 
 
     def logic(self, row, prev_row, row_idx):
@@ -22,29 +23,31 @@ class Strategy:
 
         if not self.position:
             target = self.balance * (self.target_percentage / 100)
-            if open_ask > MA: # only logic there is
-                size = self.balance * self.leverage / open_ask
-                sl = open_bid - (target / size / self.sltp)
-                tp = open_bid + (target / size)
-                self.position = [open_ask, size, sl, tp, 1]
-            elif open_bid < MA: # only logic there is
-                size = self.balance * self.leverage / open_bid
-                sl = open_ask + (target / size / self.sltp)
-                tp = open_ask - (target / size)
-                self.position = [open_bid, size, sl, tp, -1]
-            if self.position:
-                self.position = [round(x, 2) for x in self.position]
-                self.position_list.append([self.position, row_idx, timestamp])
+            if row_idx > self.index_of_last_position + 15 or self.index_of_last_position == -1:  
+                if open_ask > MA: # only logic there is
+                    size = self.balance * self.leverage / open_ask
+                    sl = open_bid - (target / size / self.sltp)
+                    tp = open_bid + (target / size)
+                    self.position = [open_ask, size, sl, tp, 1]
+                elif open_bid < MA: # only logic there is
+                    size = self.balance * self.leverage / open_bid
+                    sl = open_ask + (target / size / self.sltp)
+                    tp = open_ask - (target / size)
+                    self.position = [open_bid, size, sl, tp, -1]
+                if self.position:
+                    self.index_of_last_position = row_idx
+                    self.position = [round(x, 2) for x in self.position]
+                    self.position_list.append([self.position, row_idx, timestamp])
     
-    def close_deal(self, is_tp, timestamp):
+    def close_deal(self, is_tp, close_price,timestamp):
         # for recording purposes
         entry, size, sl, tp, buy_sell = self.position
         balance_beginning = self.balance
         if is_tp:
-            self.balance += abs(entry - tp) * size
+            self.balance += abs(entry - close_price) * size
             self.wins += 1
         else:
-            self.balance -= abs(entry - sl) * size
+            self.balance -= abs(entry - close_price) * size
             self.losses += 1
         self.positions_outcomes.append([timestamp, self.balance - balance_beginning])
         self.position = []
@@ -63,17 +66,21 @@ class Strategy:
         timestamp = bar["timestamp"]
         if buy_sell == 1:
             if low_bid <= sl:
-                self.close_deal(False, timestamp)
+                close_price = sl
+                self.close_deal(False, close_price, timestamp)
                 return
-            if high_bid >= tp:
-                self.close_deal(True, timestamp)
+            if high_bid / tp >= 1:
+                close_price = tp * 1
+                self.close_deal(True, close_price, timestamp)
                 return
         if buy_sell == -1:
             if high_ask >= sl:
-                self.close_deal(False, timestamp)
+                close_price = sl
+                self.close_deal(False, close_price, timestamp)
                 return
-            if low_ask <= tp:
-                self.close_deal(True, timestamp)
+            if low_ask / tp <= 1:
+                close_price = tp * 1
+                self.close_deal(True, close_price, timestamp)
                 return
 
         

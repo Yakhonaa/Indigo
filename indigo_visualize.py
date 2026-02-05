@@ -78,20 +78,43 @@ def _draw_candles(ax, x, o, h, l, c):
         ax.add_patch(rect)
 
 
-def _setup_indicator_axes(fig, has_rsi):
-    if not has_rsi:
+def _setup_indicator_axes(fig, has_rsi, has_volume):
+    if not has_rsi and not has_volume:
         ax_price = fig.add_subplot(111)
-        return ax_price, None
-    gs = gridspec.GridSpec(2, 1, height_ratios=[4, 1], hspace=0.05)
-    ax_price = fig.add_subplot(gs[0, 0])
-    ax_rsi = fig.add_subplot(gs[1, 0], sharex=ax_price)
-    ax_rsi.set_ylim(0, 100)
-    ax_rsi.set_yticks([0, 30, 70, 100])
-    ax_rsi.grid(alpha=0.2)
-    return ax_price, ax_rsi
+        return ax_price, None, None
+    if has_rsi and has_volume:
+        gs = gridspec.GridSpec(3, 1, height_ratios=[4, 1, 1], hspace=0.05)
+        ax_price = fig.add_subplot(gs[0, 0])
+        ax_rsi = fig.add_subplot(gs[1, 0], sharex=ax_price)
+        ax_vol = fig.add_subplot(gs[2, 0], sharex=ax_price)
+    elif has_rsi:
+        gs = gridspec.GridSpec(2, 1, height_ratios=[4, 1], hspace=0.05)
+        ax_price = fig.add_subplot(gs[0, 0])
+        ax_rsi = fig.add_subplot(gs[1, 0], sharex=ax_price)
+        ax_vol = None
+    else:
+        gs = gridspec.GridSpec(2, 1, height_ratios=[4, 1], hspace=0.05)
+        ax_price = fig.add_subplot(gs[0, 0])
+        ax_rsi = None
+        ax_vol = fig.add_subplot(gs[1, 0], sharex=ax_price)
+    if ax_rsi is not None:
+        ax_rsi.set_ylim(0, 100)
+        ax_rsi.set_yticks([0, 30, 70, 100])
+        ax_rsi.grid(alpha=0.2)
+    if ax_vol is not None:
+        ax_vol.grid(alpha=0.2)
+    return ax_price, ax_rsi, ax_vol
 
 
-def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, strategy=Strategy(), used_indicators=None):
+def animate_trades(
+    file_path,
+    maintain_path,
+    main_minutes,
+    window,
+    interval_ms,
+    strategy=Strategy(),
+    used_indicators=None,
+):
     results = alg.run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicators)
     df = results["df"].copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
@@ -100,7 +123,8 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
     fig = plt.figure(figsize=(12, 6))
     plt.subplots_adjust(top=0.90, bottom=0.12)
     has_rsi = "RSI" in df.columns
-    ax, rsi_ax = _setup_indicator_axes(fig, has_rsi)
+    has_volume = "volume" in df.columns
+    ax, rsi_ax, vol_ax = _setup_indicator_axes(fig, has_rsi, has_volume)
 
     metrics_text = fig.text(
         0.01,
@@ -125,6 +149,8 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
         ax.clear()
         if rsi_ax is not None:
             rsi_ax.clear()
+        if vol_ax is not None:
+            vol_ax.clear()
         start = max(0, i - window + 1)
         end = i + 1
         view = df.iloc[start:end]
@@ -156,6 +182,9 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
             rsi_ax.set_ylim(0, 100)
             rsi_ax.set_yticks([0, 30, 70, 100])
             rsi_ax.grid(alpha=0.2)
+        if vol_ax is not None and not view["volume"].isna().all():
+            colors = ["seagreen" if c >= o else "firebrick" for o, c in zip(view["open_bid"], view["close_bid"])]
+            vol_ax.bar(x, view["volume"].to_numpy(), color=colors, alpha=0.5)
         ax.set_xlim(-0.5, max(1, len(view) - 0.5))
         if rsi_ax is not None:
             rsi_ax.set_xlim(-0.5, max(1, len(view) - 0.5))
@@ -170,6 +199,8 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
                     va="top",
                     fontsize=9,
                 )
+        if vol_ax is not None:
+            vol_ax.set_xlim(-0.5, max(1, len(view) - 0.5))
         view_low = view["low_bid"].min()
         view_high = view["high_bid"].max()
         y_min = float(view_low)
@@ -265,7 +296,7 @@ if __name__ == "__main__":
     MAIN_MINUTES = 60
     epic = "USDJPY"
 
-    file_path = f"{epic}_2026-01-01_to_2026-02-01"
+    file_path = f"{epic}_2025-12-01_to_2026-01-01"
     stem = os.path.splitext(file_path)[0]
     maintain_file = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
@@ -275,6 +306,7 @@ if __name__ == "__main__":
         maintain_file,
         main_minutes=60,
         window=40,
-        interval_ms=50,
+        interval_ms=10,
         used_indicators=used_indicators,
+        
     )

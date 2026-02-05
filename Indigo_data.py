@@ -15,8 +15,12 @@ PASSWORD = os.environ.get("CAPITAL_PASSWORD", "Maxim*202010")
 BASE_URL = "https://api-capital.backend-capital.com/"        # Live (real account)
 # BASE_URL = "https://demo-api-capital.backend-capital.com/" # Demo
 
-# 2. Input your date strings and instrument here
-# Capital.com epic for Silver (search at GET /markets?searchTerm=silver if unsure)
+# 2. Settings
+# Optional shift applied to saved timestamps (hours)
+# Set to your local offset if your platform shows local time.
+TIMEZONE_OFFSET_HOURS = 2
+# RSI price source: "mid", "bid", or "ask"
+RSI_PRICE = "mid"
 
 
 def _get_encryption_key():
@@ -133,6 +137,8 @@ def _bars_to_df(prices):
             dt = datetime.fromisoformat(s) if s else None
             if dt is not None and dt.tzinfo is not None:
                 dt = dt.replace(tzinfo=None)
+            if dt is not None and TIMEZONE_OFFSET_HOURS:
+                dt = dt + timedelta(hours=TIMEZONE_OFFSET_HOURS)
         except (ValueError, TypeError):
             dt = ts
         data_list.append({
@@ -215,22 +221,52 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
         working_df["BB_mid"] = sma
         lookbacks.append(bb_period)
     if "RSI" in indicators_to_include:
-        delta = working_df["close_bid"].diff()
-        gain = delta.where(delta > 0, 0.0)
-        loss = -delta.where(delta < 0, 0.0)
-        avg_gain = gain.rolling(window=rsi_period).mean()
-        avg_loss = loss.rolling(window=rsi_period).mean()
-        rs = avg_gain / avg_loss.replace(0, pd.NA)
-        working_df["RSI"] = 100 - (100 / (1 + rs))
-        lookbacks.append(rsi_period)
+        if RSI_PRICE.lower() == "ask":
+            rsi_series = working_df["close_ask"]
+        elif RSI_PRICE.lower() == "bid":
+            rsi_series = working_df["close_bid"]
+        else:
+            rsi_series = (working_df["close_bid"] + working_df["close_ask"]) / 2
+        working_df["RSI"] = _rsi_wilder(rsi_series, rsi_period)
+        lookbacks.append(rsi_period + 1)
 
     max_warmup = max(lookbacks)
     cleaned_df = working_df.iloc[max_warmup:].copy()
     return cleaned_df
 
 
+def _rsi_wilder(series, period):
+    delta = series.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+    avg_gain = gain.rolling(window=period, min_periods=period).mean()
+    avg_loss = loss.rolling(window=period, min_periods=period).mean()
+    rsi = pd.Series(index=series.index, dtype=float)
+    ag = None
+    al = None
+    for i in range(len(series)):
+        if i < period:
+            continue
+        if i == period:
+            ag = avg_gain.iloc[i]
+            al = avg_loss.iloc[i]
+        else:
+            ag = (ag * (period - 1) + gain.iloc[i]) / period
+            al = (al * (period - 1) + loss.iloc[i]) / period
+        if al is None or pd.isna(al):
+            continue
+        if al == 0:
+            rsi.iloc[i] = 100
+        else:
+            rs = ag / al
+            rsi.iloc[i] = 100 - (100 / (1 + rs))
+    return rsi
+
+
+
+
 if __name__ == "__main__":
-    start_date = "2026-01-01"
+    start_date = "2025-11-01"
     end_date = "2026-02-01"
     epic = "USDJPY"
     # Main timeframe for strategy bars (set to "HOUR" + 60 for 1H data)

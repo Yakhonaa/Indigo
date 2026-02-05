@@ -40,6 +40,18 @@ def _safe_float(value):
         return None
 
 
+def _close_for_rsi_from_row(row):
+    close_bid = _safe_float(row.get("close_bid"))
+    close_ask = _safe_float(row.get("close_ask"))
+    if RSI_PRICE.lower() == "ask":
+        return close_ask if close_ask is not None else close_bid
+    if RSI_PRICE.lower() == "bid":
+        return close_bid
+    if close_bid is None or close_ask is None:
+        return close_bid
+    return (close_bid + close_ask) / 2
+
+
 def _build_dynamic_bar(bars):
     first = bars[0]
     last = bars[-1]
@@ -76,14 +88,40 @@ def _calc_indicators(close_series, used_indicators):
         out["BB_lower"] = (sma - std * bb_std).iloc[-1]
         out["BB_mid"] = sma.iloc[-1]
     if "RSI" in used_indicators and len(s) >= rsi_period + 1:
-        delta = s.diff()
-        gain = delta.where(delta > 0, 0.0)
-        loss = -delta.where(delta < 0, 0.0)
-        avg_gain = gain.rolling(window=rsi_period).mean()
-        avg_loss = loss.rolling(window=rsi_period).mean()
-        rs = avg_gain / avg_loss.replace(0, pd.NA)
-        out["RSI"] = (100 - (100 / (1 + rs))).iloc[-1]
+        rsi_series = _rsi_wilder(s, rsi_period)
+        if not rsi_series.empty:
+            out["RSI"] = rsi_series.iloc[-1]
     return out
+
+
+def _rsi_wilder(series, period):
+    delta = series.diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+    avg_gain = gain.rolling(window=period, min_periods=period).mean()
+    avg_loss = loss.rolling(window=period, min_periods=period).mean()
+    rsi = pd.Series(index=series.index, dtype=float)
+    ag = None
+    al = None
+    for i in range(len(series)):
+        if i < period:
+            continue
+        if i == period:
+            ag = avg_gain.iloc[i]
+            al = avg_loss.iloc[i]
+        else:
+            ag = (ag * (period - 1) + gain.iloc[i]) / period
+            al = (al * (period - 1) + loss.iloc[i]) / period
+        if al is None or pd.isna(al):
+            continue
+        if al == 0:
+            rsi.iloc[i] = 100
+        else:
+            rs = ag / al
+            rsi.iloc[i] = 100 - (100 / (1 + rs))
+    return rsi
+
+
 
 
 def _indicator_lookback(used_indicators):
@@ -131,8 +169,8 @@ def dynamic_data(rows_5m, row_idx, bars_so_far, used_indicators):
     lookback = max(ma_period, ema_period, bb_period, rsi_period)
     start_idx = max(0, row_idx - lookback + 1)
     history = rows_5m[start_idx:row_idx]
-    close_series = [_safe_float(r["close_bid"]) for r in history]
-    close_series.append(dynamic_bar["close_bid"])
+    close_series = [_close_for_rsi_from_row(r) for r in history]
+    close_series.append(_close_for_rsi_from_row(dynamic_bar))
     indicators = _calc_indicators([v for v in close_series if v is not None], used_indicators)
     dynamic_bar.update(indicators)
     return dynamic_bar
@@ -199,6 +237,7 @@ def run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicato
         "initial_balance": strategy.initial_balance,
     }
 ma_period, ema_period, bb_period, bb_std, rsi_period = 10, 20, 20, 2, 14
+RSI_PRICE = "mid"  # Match Indigo_data RSI_PRICE ("mid", "bid", "ask")
 MAIN_MINUTES = 60  # Match Indigo_data MAIN_MINUTES (use 60 for 1H bars)
 indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}", "RSI": f"{rsi_period}"}
 used_indicators = ["RSI", "BB", "MA"]

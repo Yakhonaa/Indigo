@@ -206,7 +206,7 @@ indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indi
 
 if __name__ == "__main__":
     epic = "USDJPY"
-    file_path = f"{epic}_2026-01-27_to_2026-02-04"
+    file_path = f"{epic}_2026-01-01_to_2026-02-01"
     stem = os.path.splitext(file_path)[0]
     maintain_path = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]

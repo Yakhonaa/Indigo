@@ -265,7 +265,7 @@ if __name__ == "__main__":
     MAIN_MINUTES = 60
     epic = "USDJPY"
 
-    file_path = f"{epic}_2026-01-27_to_2026-02-04"
+    file_path = f"{epic}_2026-01-01_to_2026-02-01"
     stem = os.path.splitext(file_path)[0]
     maintain_file = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]

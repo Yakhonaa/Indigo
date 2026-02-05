@@ -122,14 +122,15 @@ class Strategy:
         open_bid = float(bar["open_bid"])
         open_ask = float(bar["open_ask"])
         RSI = float(row["RSI"])
-        BB_mid = float(row["BB_mid"])
-        BB_mid_bias = BB_mid + 0.05
+        BB_mid = float(row["BB_mid"]) 
         if buy_sell == 1:
+            BB_mid_bias = BB_mid - 0.05
             if low_bid <= BB_mid_bias:
                 close_price = BB_mid_bias
                 self.close_deal(close_price, timestamp)
                 return
         if buy_sell == -1:
+            BB_mid_bias = BB_mid + 0.05
             if low_ask >= BB_mid_bias:
                 close_price = BB_mid_bias
                 self.close_deal(close_price, timestamp)

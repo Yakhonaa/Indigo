@@ -230,8 +230,8 @@ def add_indicators(df, indicators_to_include, ma_period, ema_period, bb_period, 
 
 
 if __name__ == "__main__":
-    start_date = "2026-01-27"
-    end_date = "2026-02-04"
+    start_date = "2026-01-01"
+    end_date = "2026-02-01"
     epic = "USDJPY"
     # Main timeframe for strategy bars (set to "HOUR" + 60 for 1H data)
     MAIN_RESOLUTION = "HOUR"

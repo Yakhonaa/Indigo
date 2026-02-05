@@ -5,7 +5,7 @@ class Strategy:
     def __init__(self):
         self.position = []  
         self.balance = 500
-        self.target_percentage = 0.1
+        self.target_percentage = 0.6
         self.leverage = 1
         self.sltp = 2
         self.PnL = 0
@@ -15,8 +15,8 @@ class Strategy:
         self.wins = 0
         self.losses = 0
         self.index_of_last_position = -1
-        self.rsi_low = 35
-        self.rsi_high = 65
+        self.rsi_low = 33
+        self.rsi_high = 67
         self.RSI_open = 0
 
 
@@ -37,17 +37,25 @@ class Strategy:
         BB_range_one_percent = (BB_upper - BB_lower) / 100
         if not self.position:
             target = self.balance * (self.target_percentage / 100)
+            check_buy_bb = (BB_lower + BB_range_one_percent*6)
+            check_sell_bb = (BB_upper - BB_range_one_percent*6)
             
-            if (BB_lower + BB_range_one_percent*6) > low_ask and RSI < self.rsi_low: # only logic there is
+            if check_buy_bb > low_ask and RSI < self.rsi_low: 
+                if low_ask < check_buy_bb < high_ask:
+                    entry = check_buy_bb
+                else: entry = open_ask # only logic there is
                 size = self.balance * self.leverage / open_ask
-                sl = open_bid - (target / size / self.sltp)
-                tp = open_bid + (target / size)
-                self.position = [(BB_lower + BB_range_one_percent*6), size, sl, tp, 1]
-            elif (BB_upper - BB_range_one_percent*6) < high_bid and RSI > self.rsi_high: # only logic there is
+                sl = entry - (target / size / self.sltp)
+                tp = entry + (target / size)
+                self.position = [entry, size, sl, tp, 1]
+            elif check_sell_bb < high_bid and RSI > self.rsi_high:
+                if low_bid < check_sell_bb < high_bid:
+                    entry = check_sell_bb
+                else: entry = open_bid # only logic there is
                 size = self.balance * self.leverage / open_bid
-                sl = open_ask + (target / size / self.sltp)
-                tp = open_ask - (target / size)
-                self.position = [(BB_upper - BB_range_one_percent*6), size, sl, tp, -1]
+                sl = entry + (target / size / self.sltp)
+                tp = entry - (target / size)
+                self.position = [entry, size, sl, tp, -1]
             if self.position:
                 self.index_of_last_position = row_idx
                 self.position = [round(x, 2) for x in self.position]

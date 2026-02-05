@@ -6,7 +6,7 @@ from matplotlib.widgets import Button
 from matplotlib import gridspec
 
 import indigo_alg as alg
-from RSI_BB_strat import Strategy
+from squeeze_rsi_strat import Strategy
 
 def _to_timestamp(value):
     if value is None or value == "":
@@ -170,20 +170,10 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
                     va="top",
                     fontsize=9,
                 )
-        current_open = float(df.iloc[i]["open_bid"])
-        if "MA" in df.columns:
-            ma_recent = df["MA"].iloc[max(0, i - 9) : i + 1].dropna()
-        else:
-            ma_recent = pd.Series(dtype=float)
-        if len(ma_recent) >= 2:
-            ma_span = float(ma_recent.max() - ma_recent.min())
-            center = float(ma_recent.iloc[-1])
-            half_range = max(ma_span * 1.5, 0.01)
-            y_min = center - half_range
-            y_max = center + half_range
-        else:
-            y_min = current_open * 0.95
-            y_max = current_open * 1.05
+        view_low = view["low_bid"].min()
+        view_high = view["high_bid"].max()
+        y_min = float(view_low)
+        y_max = float(view_high)
 
         sltp_vals = []
         for t in trades:
@@ -213,7 +203,7 @@ def animate_trades(file_path, maintain_path, main_minutes, window, interval_ms, 
         if sltp_vals:
             y_min = min(y_min, min(sltp_vals))
             y_max = max(y_max, max(sltp_vals))
-        pad = (y_max - y_min) * 0.05 if y_max > y_min else 1.0
+        pad = (y_max - y_min) * 0.08 if y_max > y_min else 1.0
         ax.set_ylim(y_min - pad, y_max + pad)
 
         title_ts = df.iloc[i]["timestamp"]
@@ -275,7 +265,7 @@ if __name__ == "__main__":
     MAIN_MINUTES = 60
     epic = "USDJPY"
 
-    file_path = f"{epic}_2025-12-01_to_2026-01-01"
+    file_path = f"{epic}_2026-01-27_to_2026-02-04"
     stem = os.path.splitext(file_path)[0]
     maintain_file = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]

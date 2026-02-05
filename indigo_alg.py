@@ -7,7 +7,7 @@ from typing import Sized
 import pandas as pd
 from matplotlib import pyplot as plt
 
-from RSI_strat import Strategy
+from squeeze_rsi_strat import Strategy
 strategy = Strategy()
 
 balance = strategy.balance
@@ -198,15 +198,15 @@ def run_backtest(file_path, maintain_path, main_minutes, strategy, used_indicato
         "balance": strategy.balance,
         "initial_balance": strategy.initial_balance,
     }
-ma_period, ema_period, bb_period, bb_std, rsi_period = 14, 20, 20, 2, 14
+ma_period, ema_period, bb_period, bb_std, rsi_period = 10, 20, 20, 2, 14
 MAIN_MINUTES = 60  # Match Indigo_data MAIN_MINUTES (use 60 for 1H bars)
 indicators_parameters = {"MA": f"{ma_period}", "EMA": f"{ema_period}", "BB": f"{bb_period}_{bb_std}", "RSI": f"{rsi_period}"}
-used_indicators = ["RSI", "MA"]
+used_indicators = ["RSI", "BB", "MA"]
 indicators_name = "_".join([f"{x}_{indicators_parameters[x]}" for x in used_indicators])
 
 if __name__ == "__main__":
     epic = "USDJPY"
-    file_path = f"{epic}_2025-12-01_to_2026-01-01"
+    file_path = f"{epic}_2026-01-27_to_2026-02-04"
     stem = os.path.splitext(file_path)[0]
     maintain_path = f"maintain_{epic}_" + stem.split("_", 1)[1] + ".csv"
     file_path = file_path.split("_", 1)[0] + f"_{MAIN_MINUTES}_" + file_path.split("_", 1)[1]
